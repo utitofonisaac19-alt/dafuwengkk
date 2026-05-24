@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>生态环境大富翁 - 触屏一体机完美版</title>
+    <style>
+        /* --- 1. 全局设置（彻底禁用触屏长按选择和双击缩放） --- */
+        body { 
+            margin: 0; padding: 0; background: #b2dfdb; height: 100vh; display: flex; flex-direction: column; align-items: center; overflow: hidden; font-family: 'Microsoft YaHei', sans-serif; 
+            user-select: none; -webkit-user-select: none; /* 禁用大屏长按蓝框 */
+            touch-action: manipulation; /* 禁用触屏双击缩放延迟 */
+        }
+        
+        /* 标题样式 */
+        h1 { 
+            color: #004d40; margin-top: 10px; z-index: 200; text-shadow: 2px 2px 0 #fff; font-size: 24px;
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+        }
+        .title-logo { height: 40px; width: auto; object-fit: contain; filter: drop-shadow(2px 2px 0 #fff); }
+
+        /* --- 2. 游戏舞台 --- */
+        #stage { width: 1100px; height: 620px; position: relative; margin-top: 5px; perspective: 1200px; }
+        
+        #board-plane { 
+            width: 100%; height: 100%; position: absolute; 
+            background-image: url('board.jpg'); background-size: 100% 100%; 
+            border-radius: 30px; box-shadow: 0 30px 60px rgba(0,0,0,0.3); 
+            transform-style: preserve-3d; 
+        }
+
+        /* --- 3. 智能格子 --- */
+        .smart-tile { 
+            position: absolute; transform-origin: center center; 
+            z-index: 50; 
+            object-fit: contain;
+            transform: translate(-50%, -50%) scale(0.5); 
+            display: flex; justify-content: center; align-items: center; 
+            pointer-events: none;
+            opacity: 0; 
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        .smart-tile.active { 
+            opacity: 1; 
+            transform: translate(-50%, -65%) scale(1.4); 
+            filter: drop-shadow(0 15px 15px rgba(0,0,0,0.5)); z-index: 200; 
+        }
+        .smart-tile.missing-img { background: linear-gradient(135deg, #009688, #4DB6AC); border: 2px solid #fff; border-radius: 12px; width: 60px !important; height: 60px !important; opacity: 0.8; }
+
+        /* --- 4. 玩家公仔 --- */
+        .player-token { width: 90px; height: 110px; position: absolute; z-index: 500; display: flex; justify-content: center; align-items: flex-end; transition: top 0.4s ease-in-out, left 0.4s ease-in-out; transform: translate(-50%, -65%); pointer-events: none; }
+        .player-token.bankrupt { filter: grayscale(100%) opacity(0.6); z-index: 400 !important; }
+        .player-token .token-inner { width: 100%; height: 95px; object-fit: contain; animation: float-idle 1s infinite; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3)); }
+        .fallback-avatar { display: none !important; }
+
+        /* --- 5. UI界面 --- */
+        #ui-panel { 
+            position: absolute; 
+            bottom: 35px; 
+            width: 96%; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            z-index: 600; 
+            pointer-events: none; 
+        }
+        
+        #score-board { 
+            display: flex; gap: 12px; pointer-events: auto; 
+            background: rgba(255, 255, 255, 0.85); 
+            backdrop-filter: blur(8px); 
+            padding: 10px 20px; 
+            border-radius: 20px; 
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1); 
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        
+        .player-card { display: flex; flex-direction: column; align-items: center; width: 85px; padding: 6px; border-radius: 12px; background: #f9f9f9; transition: 0.3s; }
+        .player-card.active-turn { background: #fffde7; border-color: #fbc02d; transform: scale(1.1); border: 2px solid orange; }
+        .player-card.is-bankrupt { opacity: 0.5; filter: grayscale(1); }
+        .pc-avatar { width: 45px; height: 45px; border-radius: 50%; overflow: hidden; background:#eee; }
+        .pc-avatar video, .pc-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .pc-name { font-size: 12px; font-weight: bold; color: #555; margin-top: 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+        .pc-money { font-weight: bold; color: #2e7d32; font-size: 13px; }
+        
+        #controls { 
+            display: flex; gap: 20px; align-items: center; pointer-events: auto; 
+            background: rgba(255, 255, 255, 0.85); 
+            backdrop-filter: blur(8px); 
+            padding: 12px 25px; 
+            border-radius: 50px; 
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1); 
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        
+        /* 💡 放大骰子和按钮的触控靶区 */
+        #dice-box { font-size: 50px; line-height: 1; color: #333; width: 65px; height: 65px; display: flex; justify-content: center; align-items: center; background: #fff; border-radius: 12px; box-shadow: inset 0 0 10px rgba(0,0,0,0.1), 0 5px 10px rgba(0,0,0,0.1); border: 2px solid #eee; transition: transform 0.1s; }
+        #roll-btn { padding: 14px 38px; font-size: 21px; font-weight: bold; background: linear-gradient(45deg, #FF9800, #FF5722); color: white; border: none; border-radius: 30px; box-shadow: 0 4px 10px rgba(255, 87, 34, 0.4); transition: transform 0.1s; }
+        #roll-btn:disabled { background: #cfd8dc !important; box-shadow: none !important; color: #90a4ae !important; }
+        #round-info { background: #fff; padding: 5px 15px; border-radius: 15px; font-size: 16px; color: #555; font-weight: bold; border: 2px solid #eee; min-width: 120px; text-align: center; }
+
+        /* 💡 放大音量触控区 */
+        #music-btn { background: none; border: none; font-size: 32px; padding: 5px 10px; transition: transform 0.1s; }
+
+        /* --- 6. 事件弹窗 --- */
+        #event-modal { position: absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:1000; display:none; justify-content:center; align-items:center; backdrop-filter: blur(5px); opacity: 0; transition: opacity 0.3s; }
+        #event-card { background:white; width:400px; padding:30px; border-radius:20px; text-align:center; transform:scale(0.8); transition:0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); position: relative; border: 5px solid #4CAF50; box-shadow: 0 20px 50px rgba(0,0,0,0.3); }
+        #event-card.bankrupt-style { border-color: gray; }
+        #event-card.win-style { border-color: gold; background: #fffbe6; }
+        #event-card.chance-style { border-color: orange; background: #fff8e1; }
+        #event-card.destiny-style { border-color: purple; background: #f3e5f5; }
+        
+        #evt-title { font-size: 28px; color: #333; margin: 0 0 15px 0; font-weight: 900; }
+        #evt-desc { font-size: 18px; color: #666; line-height: 1.6; margin-bottom: 25px; }
+        #evt-change { font-size: 32px; font-weight: bold; margin-bottom: 25px; display: block; }
+        .money-plus { color: #F44336; } .money-minus { color: #4CAF50; } 
+        #evt-btn { background: #2196F3; color: white; border: none; padding: 14px 50px; font-size: 19px; border-radius: 30px; box-shadow: 0 5px 15px rgba(33, 150, 243, 0.4); transition: transform 0.1s; }
+
+        /* --- 7. 结算页面 --- */
+        #game-over-modal { 
+            position: absolute; top:0; left:0; width:100%; height:100%; 
+            background: rgba(0,0,0,0.85); z-index:2000; 
+            display: none; flex-direction: column; justify-content: center; align-items: center; 
+            backdrop-filter: blur(10px);
+        }
+        .rank-title { font-size: 40px; color: #FFD700; text-shadow: 0 0 20px rgba(255, 215, 0, 0.5); margin-bottom: 30px; font-weight: 900; letter-spacing: 2px; }
+        .rank-list { width: 550px; background: white; border-radius: 20px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+        .rank-item { display: flex; align-items: center; padding: 15px; border-bottom: 1px solid #eee; font-size: 20px; font-weight: bold; transition: 0.3s; border-radius: 10px; }
+        .rank-item:last-child { border-bottom: none; }
+        .rank-item.is-winner { background: linear-gradient(90deg, #fff9c4, #ffffff); border: 2px solid #FFD700; transform: scale(1.05); box-shadow: 0 5px 15px rgba(255, 215, 0, 0.3); margin-bottom: 10px; z-index: 10; }
+        .rank-num { width: 40px; font-size: 24px; color: #666; text-align: center;}
+        .rank-1 .rank-num { color: #FFD700; font-size: 36px; text-shadow: 1px 1px 0 #999; } 
+        .rank-2 .rank-num { color: #C0C0C0; font-size: 30px; } 
+        .rank-3 .rank-num { color: #CD7F32; font-size: 28px; } 
+        .rank-avatar { width: 60px; height: 60px; border-radius: 50%; overflow: hidden; margin: 0 20px; border: 3px solid #eee; background: #f0f0f0; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .rank-avatar video { width: 100%; height: 100%; object-fit: cover; }
+        .rank-info { flex: 1; display: flex; justify-content: space-between; align-items: center; }
+        .rank-money { color: #4CAF50; font-family: monospace; font-size: 24px; }
+        .winner-tag { background: #FFD700; color: #d35400; font-size: 14px; padding: 4px 10px; border-radius: 20px; margin-left: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); animation: pulse 1s infinite alternate; }
+        .loser-tag { color: #999; font-size: 14px; margin-left: 10px; font-weight: normal; }
+        .restart-btn { margin-top: 30px; padding: 15px 60px; font-size: 24px; background: linear-gradient(45deg, #FF9800, #F44336); color: white; border: none; border-radius: 50px; box-shadow: 0 10px 30px rgba(244, 67, 54, 0.4); font-weight: bold; letter-spacing: 2px; transition: transform 0.1s; }
+
+        /* --- 8. 官方落款样式 --- */
+        .game-signature {
+            position: absolute; bottom: 8px; width: 100%; text-align: center; font-size: 13px; color: #004d40; opacity: 0.75; letter-spacing: 1px; z-index: 500; pointer-events: none; font-weight: bold; text-shadow: 1px 1px 2px rgba(255, 255, 255, 0.8);
+        }
+
+        @keyframes float-idle { 0%, 100% { transform: scale(1, 1) translateY(0); } 30% { transform: scale(1.15, 0.85) translateY(3px); } 60% { transform: scale(0.9, 1.1) translateY(-5px); } }
+        @keyframes pulse { 0% { transform: scale(1); } 100% { transform: scale(1.1); } }
+
+        /* ================= 🌈 彩色小标签样式 ================= */
+        .admin-tag-btn {
+            position: fixed; top: 20px; right: -10px; 
+            background: linear-gradient(135deg, #f43f5e, #a855f7, #3b82f6); color: white; border: 2px solid white;
+            padding: 10px 30px 10px 20px; /* 触屏放大 */
+            border-radius: 30px 0 0 30px; font-size: 17px; font-weight: bold; z-index: 9999; box-shadow: -4px 5px 15px rgba(0,0,0,0.2); transition: all 0.1s;
+            display: flex; align-items: center; gap: 5px;
+        }
+
+        /* ================= 📊 管理员专用UI样式 ================= */
+        #admin-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px);
+            display: none; justify-content: center; align-items: center; z-index: 10000;
+        }
+
+        #numpad-container { position: relative; width: 400px; text-align: center; display: none; }
+        #numpad-container h2 { color: white; font-size: 32px; margin-bottom: 20px; }
+        #pwd-display { 
+            background: white; border-radius: 15px; height: 60px; font-size: 40px; 
+            line-height: 60px; margin-bottom: 20px; font-weight: bold; letter-spacing: 10px; color: #333;
+        }
+        .key-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+        .key-btn {
+            background: rgba(255,255,255,0.15); border: 2px solid rgba(255,255,255,0.3); border-radius: 15px;
+            color: white; font-size: 36px; font-weight: bold; padding: 22px 0; transition: 0.1s;
+        }
+        .key-btn.action { font-size: 24px; background: rgba(231, 76, 60, 0.5); border-color: rgba(231, 76, 60, 0.8); }
+        .key-btn.submit { font-size: 24px; background: rgba(46, 204, 113, 0.5); border-color: rgba(46, 204, 113, 0.8); }
+
+        .bottom-close-btn {
+            margin: 40px auto 0 auto; width: 85px; height: 85px; border-radius: 50%;
+            background: #e74c3c; color: white; font-size: 45px; display: flex; justify-content: center; align-items: center;
+            border: 5px solid white; box-shadow: 0 6px 20px rgba(0,0,0,0.5); z-index: 10001; transition: transform 0.1s; font-family: sans-serif; font-weight: bold;
+        }
+
+        #stats-container { position: relative; width: 600px; text-align: center; color: #333; background: #fff; padding:30px; border-radius: 20px; display: none;}
+        #stats-content { font-size: 22px; text-align: left; background: #f9f9f9; padding: 20px; border-radius: 15px; max-height: 400px; overflow-y: auto; line-height: 1.8;}
+        
+        /* 物理按压微动反馈 */
+        #roll-btn:active, #dice-box:active, .key-btn:active, .bottom-close-btn:active, .restart-btn:active, #evt-btn:active { transform: scale(0.92); }
+    </style>
+</head>
+<body>
+    <button class="admin-tag-btn" id="admin-trigger-btn">📊 后台</button>
+
+    <div id="admin-overlay">
+        <div id="numpad-container">
+            <h2>请输入管理员密码</h2>
+            <div id="pwd-display"></div>
+            <div class="key-grid">
+                <button class="key-btn" data-key="1">1</button>
+                <button class="key-btn" data-key="2">2</button>
+                <button class="key-btn" data-key="3">3</button>
+                <button class="key-btn" data-key="4">4</button>
+                <button class="key-btn" data-key="5">5</button>
+                <button class="key-btn" data-key="6">6</button>
+                <button class="key-btn" data-key="7">7</button>
+                <button class="key-btn" data-key="8">8</button>
+                <button class="key-btn" data-key="9">9</button>
+                <button class="key-btn action" id="key-clear">清除</button>
+                <button class="key-btn" data-key="0">0</button>
+                <button class="key-btn submit" id="key-submit">确定</button>
+            </div>
+            <div class="bottom-close-btn" id="close-admin-btn1">✖</div>
+        </div>
+
+        <div id="stats-container">
+            <h2>📊 展览后台统计数据</h2>
+            <div id="stats-content"></div>
+            <div class="bottom-close-btn" id="close-admin-btn2">✖</div>
+        </div>
+    </div>
+    
+    <h1><img src="logo.png" class="title-logo" alt="logo"> 生态环境大富翁</h1>
+
+    <div id="stage">
+        <div id="board-plane">
+            <div id="tiles-layer"></div>
+            <div id="players-layer"></div>
+        </div>
+        
+        <div id="event-modal">
+            <div id="event-card">
+                <h2 id="evt-title">标题</h2>
+                <p id="evt-desc">内容</p>
+                <h3 id="evt-change" style="color:red">+0</h3>
+                <button id="evt-btn">确 定</button>
+            </div>
+        </div>
+
+        <div id="game-over-modal">
+            <div class="rank-title">🏆 最终排行榜 🏆</div>
+            <div class="rank-list" id="rank-content"></div>
+            <button class="restart-btn" id="restart-game-btn">再玩一次</button>
+        </div>
+    </div>
+
+    <div id="ui-panel">
+        <div id="score-board"></div> 
+        <div id="controls">
+            <div id="round-info">M仔: 第 1/4 圈</div>
+            <div id="dice-box">🎲</div>
+            <button id="roll-btn">掷骰子</button>
+            <div style="border-left:2px solid #ccc; height:30px; opacity: 0.5;"></div>
+            <button id="music-btn" title="音乐开关">🔇</button>
+        </div>
+    </div>
+
+    <div class="game-signature">
+        中国-东盟生态环境智慧监测科普基地 &nbsp;|&nbsp; 广西壮族自治区生态环境监测中心 &nbsp;|&nbsp; 南宁师范大学
+    </div>
+
+    <audio id="bgm-player" loop><source src="bgm.mp3" type="audio/mpeg"></audio>
+    <audio id="sfx-jump"><source src="jump.mp3" type="audio/mpeg"></audio>
+
+    <script>
+        // ================= 📊 后台静默统计功能区 =================
+        function getLocalStats() {
+            let stats = localStorage.getItem('monopolyGameStats'); 
+            if (stats) return JSON.parse(stats);
+            else return { total: 0, daily: {} };
+        }
+
+        function recordNewPlay() {
+            let stats = getLocalStats();
+            let d = new Date();
+            let today = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+
+            stats.total += 1;
+            if (!stats.daily[today]) stats.daily[today] = 0;
+            stats.daily[today] += 1;
+
+            localStorage.setItem('monopolyGameStats', JSON.stringify(stats));
+        }
+
+        // ================= 🛠️ 纯触屏适配事件绑定器 =================
+        // 核心技术：用 touchstart 强行拦截并取代 click 事件，达到零延迟拍击响应
+        function bindTouch(elementId, callback) {
+            const el = typeof elementId === 'string' ? document.getElementById(elementId) : elementId;
+            if (!el) return;
+            
+            let touchMoved = false;
+            el.addEventListener('touchmove', () => { touchMoved = true; }, { passive: true });
+            el.addEventListener('touchstart', (e) => {
+                e.preventDefault(); // 阻止大屏双击放大和默认300ms延迟
+                touchMoved = false;
+            }, { passive: false });
+            
+            el.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                if (!touchMoved) { callback(e); }
+            }, { passive: false });
+            
+            // 保留鼠标点击以防在电脑端调试需要
+            el.addEventListener('click', (e) => {
+                if (e.button === 0 && !('ontouchstart' in window)) { callback(e); }
+            });
+        }
+
+        let currentPwd = "";
+        const adminOverlay = document.getElementById('admin-overlay');
+        const numpadContainer = document.getElementById('numpad-container');
+        const statsContainer = document.getElementById('stats-container');
+        const pwdDisplay = document.getElementById('pwd-display');
+        const statsContent = document.getElementById('stats-content');
+
+        // 绑定后台小标签触屏
+        bindTouch('admin-trigger-btn', (e) => {
+            currentPwd = ""; pwdDisplay.innerText = ""; pwdDisplay.style.color = "#333";
+            numpadContainer.style.display = 'block';
+            statsContainer.style.display = 'none';
+            adminOverlay.style.display = 'flex';
+        });
+
+        // 绑定管理员键盘数字键触屏
+        document.querySelectorAll('.key-grid .key-btn[data-key]').forEach(btn => {
+            bindTouch(btn, () => {
+                const num = btn.getAttribute('data-key');
+                if (currentPwd.length < 8) { 
+                    currentPwd += num;
+                    pwdDisplay.innerText = "●".repeat(currentPwd.length);
+                    pwdDisplay.style.color = "#333";
+                }
+            });
+        });
+
+        // 绑定键盘“清除”触屏
+        bindTouch('key-clear', () => { currentPwd = ""; pwdDisplay.innerText = ""; });
+
+        // 绑定键盘“确定”触屏
+        bindTouch('key-submit', () => {
+            if (currentPwd === "2026") {
+                showStatsPanel();
+            } else if (currentPwd === "9999") {
+                if (confirm("⚠️ 警告：确定要清空所有大富翁游玩数据吗？\n（通常只在正式展出前操作）")) {
+                    localStorage.removeItem('monopolyGameStats'); 
+                    alert("✅ 测试数据已成功清空！"); 
+                    adminOverlay.style.display = 'none'; currentPwd = "";
+                } else { currentPwd = ""; pwdDisplay.innerText = ""; }
+            } else {
+                pwdDisplay.innerText = "密码错误"; pwdDisplay.style.color = "#e74c3c";
+                setTimeout(() => { currentPwd = ""; pwdDisplay.innerText = ""; }, 1000);
+            }
+        });
+
+        // 绑定键盘关闭✖触屏
+        const closeAdminAction = () => { adminOverlay.style.display = 'none'; currentPwd = ""; };
+        bindTouch('close-admin-btn1', closeAdminAction);
+        bindTouch('close-admin-btn2', closeAdminAction);
+
+        function showStatsPanel() {
+            let stats = getLocalStats();
+            let html = `<strong>🔥 累计总游玩人数:</strong> <span style="color:#d35400; font-size: 28px; font-weight:bold;">${stats.total}</span> 人<br><br>`;
+            html += `<strong>📅 每日详细数据:</strong><br>`;
+            if (Object.keys(stats.daily).length === 0) {
+                html += `<span style="color:#7f8c8d;"> - 暂无游玩记录 - </span><br>`;
+            } else {
+                html += `<ul style="margin-top:5px;">`;
+                for (let date in stats.daily) { html += `<li>${date}: <strong>${stats.daily[date]}</strong> 人</li>`; }
+                html += `</ul>`;
+            }
+            statsContent.innerHTML = html;
+            numpadContainer.style.display = 'none';
+            statsContainer.style.display = 'block'; 
+        }
+
+        // ================= 大富翁游戏逻辑区 =================
+        recordNewPlay();
+
+        const CHANCE_CARDS = [
+            { desc: "在旧衣服里发现了私房钱", change: 200 }, { desc: "因为乱扔垃圾被摄像头拍到", change: -200 },
+            { desc: "意外获得环保彩票三等奖", change: 500 }, { desc: "买到了假冒伪劣的环保袋", change: -100 },
+            { desc: "在公园捡到一个钱包，归还失主获酬谢", change: 300 }, { desc: "忘记关水龙头，补交巨额水费", change: -300 }
+        ];
+        const DESTINY_CARDS = [
+            { desc: "全球变暖导致极端天气，房屋修缮", change: -500 }, { desc: "荣获“年度环保卫士”称号，国家奖励", change: 1000 },
+            { desc: "投资的绿色能源股票大跌", change: -600 }, { desc: "投资的有机农场大丰收", change: 800 },
+            { desc: "遭遇酸雨袭击，汽车重新喷漆", change: -400 }
+        ];
+
+        const MAP_DATA = [
+            { x: 9, y: 23, w: 25, img: 'tile_0.png', title: "回到起点", desc: "新的一天开始了！领取环保基金。", change: 500 },
+            { x: 21, y: 26, w: 10, img: 'tile_1.png', title: "浪费电力", desc: "离开房间未及时关灯，罚款！", change: -100 },
+            { x: 30, y: 20, w: 10, img: 'tile_2.png', title: "浪费纸张", desc: "使用单面打印，浪费纸张，罚款！", change: -100 },
+            { x: 38, y: 22, w: 10, img: 'tile_3.png', title: "机会", desc: "触发随机事件...", change: 0 },
+            { x: 46, y: 21, w: 10, img: 'tile_4.png', title: "非法排污", desc: "偷偷排污，破坏美丽河流，重罚！", change: -500 },
+            { x: 54, y: 21, w: 10, img: 'tile_5.png', title: "新能源", desc: "建造新能源工厂，获得政府奖励。", change: 200 },
+            { x: 61, y: 20, w: 10, img: 'tile_6.png', title: "命运", desc: "触发随机大事件...", change: 0 },
+            { x: 70, y: 19, w: 10, img: 'tile_7.png', title: "空气污染", desc: "工厂排放浓烟，制造污染，罚款！", change: -500 },
+            { x: 77, y: 22, w: 13, img: 'tile_8.png', title: "被抓坐牢", desc: "因严重破坏环境，被抓坐牢！停止一轮。", change: 0 },
+            { x: 86, y: 22, w: 13, img: 'tile_9.png', title: "探监", desc: "路过监狱，无事发生。", change: 0 },
+            { x: 86, y: 40, w: 13, img: 'tile_10.png', title: "垃圾分类", desc: "学会垃圾分类，变废为宝，奖励！", change: 100 },
+            { x: 87, y: 53, w: 13, img: 'tile_11.png', title: "绿色出行", desc: "购买并使用新能源汽车，奖励！", change: 200 },
+            { x: 87, y: 64, w: 13, img: 'tile_12.png', title: "命运", desc: "触发随机大事件...", change: 0 },
+            { x: 86, y: 80, w: 13, img: 'tile_13.png', title: "环保组织", desc: "光荣加入环保组织，获得奖励。", change: 300 },
+            { x: 75, y: 80, w: 10, img: 'tile_14.png', title: "破坏植被", desc: "随意践踏草坪，不爱护花草，罚款！", change: -100 },
+            { x: 67, y: 80, w: 10, img: 'tile_15.png', title: "机会", desc: "触发随机事件...", change: 0 },
+            { x: 57, y: 82, w: 10, img: 'tile_16.png', title: "噪音扰民", desc: "制造噪音干扰他人，罚款！", change: -200 },
+            { x: 46, y: 83, w: 10, img: 'tile_17.png', title: "命运", desc: "触发随机大事件...", change: 0 },
+            { x: 38, y: 82, w: 10, img: 'tile_18.png', title: "原地停留", desc: "破坏环境被扣留，反省停留一回合。", change: 0 },
+            { x: 30, y: 82, w: 10, img: 'tile_19.png', title: "风力发电", desc: "使用风力发电，节能环保，奖励！", change: 300 },
+            { x: 22, y: 84, w: 10, img: 'tile_21.png', title: "减塑行动", desc: "减少一次性塑料制品使用，奖励！", change: 200 },
+            { x: 13, y: 83, w: 10, img: 'tile_20.png', title: "机会", desc: "触发随机事件...", change: 0 },
+            { x: 9, y: 66, w: 11, img: 'tile_22.png', title: "森林公园", desc: "建造森林公园，净化空气，奖励！", change: 300 },
+            { x: 9, y: 53, w: 11, img: 'tile_23.png', title: "乱砍乱伐", desc: "非法砍伐树木，严重破坏生态，罚款！", change: -200 },
+            { x: 9, y: 40, w: 11, img: 'tile_17.png', title: "命运", desc: "触发随机大事件...", change: 0 },
+        ];
+
+        const TARGET_LAPS = 4;
+        
+        const PLAYERS = [
+            { id: 0, name: 'M仔', img: 'p2.png', video: 'p2.mp4', money: 2000, pos: 0, color: '#2196F3', isBankrupt: false, laps: 0 },
+            { id: 1, name: '清波波 BoBo', img: 'p3.png', video: 'p3.mp4', money: 2000, pos: 0, color: '#4CAF50', isBankrupt: false, laps: 0 },
+            { id: 2, name: '绿茸茸 LoLo', img: 'p4.png', video: 'p4.mp4', money: 2000, pos: 0, color: '#FFC107', isBankrupt: false, laps: 0 },
+            { id: 3, name: '蓝泡泡 PoPo', img: 'p1.png', video: 'p1.mp4', money: 2000, pos: 0, color: '#E91E63', isBankrupt: false, laps: 0 }
+        ];
+
+        class Game {
+            constructor() {
+                this.turn = 0; 
+                this.isMoving = false; this.gameOver = false;
+                this.initBoard(); this.initPlayers(); this.initUI(); this.updateRoundUI();
+                this.bindGameTouchEvents();
+            }
+
+            initBoard() {
+                const layer = document.getElementById('tiles-layer');
+                layer.innerHTML = "";
+                MAP_DATA.forEach((data, index) => {
+                    const el = document.createElement('div');
+                    el.className = 'smart-tile'; 
+                    el.id = `tile-${index}`;
+                    el.style.left = data.x + '%'; el.style.top = data.y + '%'; el.style.width = data.w + '%'; 
+                    const img = document.createElement('img');
+                    img.src = data.img; img.style.width = '100%'; img.style.height = '100%'; img.style.objectFit = 'contain';
+                    img.onerror = () => { img.src = ''; img.parentElement.classList.add('missing-img'); };
+                    el.appendChild(img);
+                    layer.appendChild(el);
+                });
+            }
+
+            initPlayers() {
+                const layer = document.getElementById('players-layer');
+                PLAYERS.forEach((p, i) => {
+                    const el = document.createElement('div');
+                    el.className = 'player-token'; el.id = `p-${i}`;
+                    el.innerHTML = `<img src="${p.img}" class="token-inner" onerror="this.style.display='none'"><div class="fallback-avatar" style="border-color:${p.color};"></div>`;
+                    layer.appendChild(el);
+                    this.updatePlayerPos(i, 0);
+                });
+            }
+
+            initUI() {
+                const board = document.getElementById('score-board');
+                PLAYERS.forEach((p, i) => {
+                    const card = document.createElement('div');
+                    card.className = `player-card ${i===0?'active-turn':''}`; card.id = `card-${i}`;
+                    card.innerHTML = `
+                        <div class="pc-avatar" style="border-color:${p.color}"><video src="${p.video}" autoplay loop muted playsinline></video></div>
+                        <div class="pc-name" title="${p.name}">${p.name}</div>
+                        <div class="pc-money">💰${p.money}</div>
+                    `;
+                    board.appendChild(card);
+                });
+            }
+
+            updateRoundUI() { 
+                const p = PLAYERS[this.turn];
+                let lapText = p.laps + 1;
+                if(lapText > TARGET_LAPS) lapText = TARGET_LAPS;
+                document.getElementById('round-info').innerText = `${p.name}: 第 ${lapText}/${TARGET_LAPS} 圈`; 
+            }
+
+            // 💡 游戏核心按键绑定专属触屏响应
+            bindGameTouchEvents() {
+                const triggerRoll = () => { this.roll(); };
+                // 骰子盒子和掷骰子按钮全部支持触控触发
+                bindTouch('roll-btn', triggerRoll);
+                bindTouch('dice-box', triggerRoll);
+
+                // 独立绑定音量图标触控
+                bindTouch('music-btn', () => { toggleMusic(); });
+
+                // 独立绑定游戏重开按钮
+                bindTouch('restart-game-btn', () => { location.reload(); });
+            }
+
+            roll() {
+                if(this.isMoving || this.gameOver) return;
+                forceStartAudio(); this.isMoving = true;
+                document.getElementById('roll-btn').disabled = true;
+                let i=0; const anim = setInterval(() => {
+                    document.getElementById('dice-box').innerText = ['⚀','⚁','⚂','⚃','⚄','⚅'][Math.floor(Math.random()*6)];
+                    i++; if(i>10) { clearInterval(anim); const step = Math.floor(Math.random()*6)+1; document.getElementById('dice-box').innerText = ['⚀','⚁','⚂','⚃','⚄','⚅'][step-1]; this.movePlayer(this.turn, step); }
+                }, 80);
+            }
+
+            async movePlayer(pid, steps) {
+                const p = PLAYERS[pid];
+                document.querySelectorAll('.smart-tile.active').forEach(t => t.classList.remove('active'));
+                
+                for(let k=0; k<steps; k++) {
+                    playSfx();
+                    let nextPos = (p.pos + 1) % MAP_DATA.length;
+                    
+                    if (nextPos === 0) { 
+                        p.laps++; 
+                        p.money += 500; 
+                        this.updateUI(pid);
+                    }
+                    
+                    p.pos = nextPos;
+                    this.updatePlayerPos(pid, p.pos);
+                    await new Promise(r => setTimeout(r, 250));
+                }
+                
+                const target = document.getElementById(`tile-${p.pos}`);
+                if(target) target.classList.add('active');
+                
+                await new Promise(r => setTimeout(r, 500));
+                this.handleEvent(pid, p.pos);
+            }
+
+            handleEvent(pid, tileIdx) {
+                const data = MAP_DATA[tileIdx]; const p = PLAYERS[pid];
+                let title = data.title; let desc = data.desc; let change = data.change;
+
+                if(tileIdx === 0) {
+                    this.showModal("回到起点", "新的一圈开始了！", "+500", '');
+                    this.updateRoundUI();
+                    return;
+                }
+
+                if (title === "机会") {
+                    const c = CHANCE_CARDS[Math.floor(Math.random()*CHANCE_CARDS.length)];
+                    desc = c.desc; change = c.change;
+                    this.showModal(title, desc, change, 'chance-style');
+                } else if (title === "命运") {
+                    const c = DESTINY_CARDS[Math.floor(Math.random()*DESTINY_CARDS.length)];
+                    desc = c.desc; change = c.change;
+                    this.showModal(title, desc, change, 'destiny-style');
+                } else {
+                    this.showModal(title, desc, change, '');
+                }
+
+                p.money += change;
+                if(p.money < 0) {
+                    p.isBankrupt = true;
+                    this.showModal("⚠️ 破产", `${p.name} 资金不足，已出局！`, "GAME OVER", 'bankrupt-style');
+                    document.getElementById(`p-${pid}`).classList.add('bankrupt');
+                    document.getElementById(`card-${pid}`).classList.add('is-bankrupt');
+                }
+                this.updateUI(pid);
+            }
+
+            showModal(title, desc, change, style) {
+                const modal = document.getElementById('event-modal');
+                const card = document.getElementById('event-card');
+                card.className = style; 
+                document.getElementById('evt-title').innerText = title;
+                document.getElementById('evt-desc').innerText = desc;
+                const ce = document.getElementById('evt-change');
+                if(typeof change === 'number') {
+                    ce.innerText = change > 0 ? `+${change}` : change;
+                    ce.style.color = change > 0 ? '#F44336' : '#4CAF50';
+                } else {
+                    ce.innerText = change; 
+                }
+                
+                modal.style.display = 'flex';
+                setTimeout(() => { modal.style.opacity = '1'; card.style.transform = 'scale(1)'; }, 10);
+                
+                // 💡 重新用触屏事件接管弹窗的“确定”按钮
+                bindTouch('evt-btn', () => this.closeEventModal());
+            }
+
+            closeEventModal() {
+                const modal = document.getElementById('event-modal');
+                const card = document.getElementById('event-card');
+                modal.style.opacity = '0';
+                card.style.transform = 'scale(0.8)';
+                
+                const activeTile = document.querySelector('.smart-tile.active');
+                if(activeTile) activeTile.classList.remove('active');
+
+                setTimeout(() => {
+                    modal.style.display = 'none';
+                    this.checkGameOver();
+                }, 300);
+            }
+
+            checkGameOver() {
+                const survivors = PLAYERS.filter(p => !p.isBankrupt);
+                if (survivors.length === 1) {
+                    this.showGameOverScreen();
+                    return;
+                }
+
+                const allFinished = survivors.every(p => p.laps >= TARGET_LAPS);
+                
+                if (allFinished) {
+                    this.showGameOverScreen();
+                } else {
+                    this.nextTurn();
+                }
+            }
+
+            nextTurn() {
+                document.getElementById(`card-${this.turn}`).classList.remove('active-turn');
+                let loop=0; 
+                do {
+                    this.turn = (this.turn + 1) % PLAYERS.length;
+                    loop++;
+                } while(PLAYERS[this.turn].isBankrupt && loop < 4);
+                
+                document.getElementById(`card-${this.turn}`).classList.add('active-turn');
+                this.updateRoundUI();
+                this.isMoving = false; document.getElementById('roll-btn').disabled = false;
+            }
+
+            showGameOverScreen() {
+                this.gameOver = true;
+                const list = document.getElementById('rank-content');
+                list.innerHTML = "";
+                const ranked = [...PLAYERS].sort((a, b) => b.money - a.money);
+                
+                ranked.forEach((p, index) => {
+                    const item = document.createElement('div');
+                    let extraClass = index === 0 ? "is-winner" : "";
+                    item.className = `rank-item rank-${index+1} ${extraClass}`;
+                    
+                    let moneyText = `💰${p.money}`;
+                    let nameHtml = p.name;
+                    
+                    if (index === 0) {
+                        nameHtml += `<span class="winner-tag">👑 环保大赢家</span>`;
+                    }
+                    if(p.isBankrupt) { 
+                        moneyText = "已破产"; 
+                        nameHtml += `<span class="loser-tag">(淘汰)</span>`;
+                    }
+
+                    item.innerHTML = `
+                        <div class="rank-num">${index+1}</div>
+                        <div class="rank-avatar"><video src="${p.video}" autoplay loop muted playsinline></video></div>
+                        <div class="rank-info">
+                            <div>${nameHtml}</div>
+                            <div class="rank-money">${moneyText}</div>
+                        </div>
+                    `;
+                    list.appendChild(item);
+                });
+                document.getElementById('game-over-modal').style.display = 'flex';
+            }
+
+            updatePlayerPos(pid, idx) {
+                const el = document.getElementById(`p-${pid}`);
+                const d = MAP_DATA[idx];
+                const offset = [-10, 10]; 
+                el.style.left = `calc(${d.x}% + ${offset[pid%2]}px)`;
+                el.style.top = `calc(${d.y}% + ${offset[pid<2?0:1]}px)`;
+            }
+
+            updateUI(pid) {
+                document.querySelector(`#card-${pid} .pc-money`).innerText = '💰' + PLAYERS[pid].money;
+            }
+        }
+
+        let musicOn = false;
+        function toggleMusic() {
+            const bgm = document.getElementById('bgm-player');
+            if(musicOn) { bgm.pause(); musicOn=false; document.getElementById('music-btn').innerText="🔇"; } 
+            else { 
+                bgm.volume = 0.3; 
+                bgm.play(); 
+                musicOn=true; 
+                document.getElementById('music-btn').innerText="🎵"; 
+            }
+        }
+        function forceStartAudio() { if(!musicOn) toggleMusic(); }
+        function playSfx() { 
+            const s = document.getElementById('sfx-jump'); 
+            s.volume = 1.0; 
+            s.currentTime=0; 
+            s.play().catch(()=>{}); 
+        }
+
+        const game = new Game();
+    </script>
+</body>
+</html>
